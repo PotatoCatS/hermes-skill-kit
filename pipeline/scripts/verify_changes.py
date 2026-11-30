@@ -65,12 +65,15 @@ def verify(args: argparse.Namespace) -> list[str]:
         )
     )
 
+    shared_mode = pl.is_shared_action(proposal)
+    shared_dir = pl.load_shared_skills_dir(args.base_dir) if shared_mode else None
     baseline = proposal.get("baseline_sha256") or {}
     targets = proposal.get("target_files") or []
     for rel in targets:
         try:
-            path = pl.safe_relpath(rel, args.hermes_home)
-            pl.assert_no_symlink(path, args.hermes_home)
+            root = pl.resolve_root(rel, args.hermes_home, shared_dir=shared_dir)
+            path = pl.safe_relpath(rel, args.hermes_home, shared_dir=shared_dir)
+            pl.assert_no_symlink(path, root)
         except ValueError as exc:
             errors.append(f"{rel}: {exc}")
             continue
@@ -95,24 +98,32 @@ def verify(args: argparse.Namespace) -> list[str]:
             except (OSError, ValueError) as exc:
                 manifest = {}
                 errors.append(f"cannot read backup manifest: {exc}")
+            m_shared = (
+                Path(manifest["shared_skills_dir"])
+                if manifest.get("shared_skills_dir")
+                else shared_dir
+            )
             for entry in manifest.get("files", []):
                 rel = entry.get("path", "")
+                existed = entry.get("existed", True)
+                if existed and entry.get("sha256_before") != pl.ABSENT_SENTINEL:
+                    try:
+                        # L-6: backup_rel must stay inside the backup directory.
+                        backup_copy = pl.safe_backup_rel(entry.get("backup_rel"), backup_dir)
+                        pl.assert_no_symlink(backup_copy, backup_dir)
+                    except (TypeError, ValueError) as exc:
+                        errors.append(f"{rel}: invalid backup_rel in manifest: {exc}")
+                        continue
+                    if backup_copy.is_symlink():
+                        errors.append(f"{rel}: backup copy is a symlink")
+                    elif not backup_copy.is_file():
+                        errors.append(f"{rel}: backup copy missing")
+                    elif pl.sha256_file(backup_copy) != entry.get("sha256_before"):
+                        errors.append(f"{rel}: backup copy hash mismatch")
                 try:
-                    # L-6: backup_rel must stay inside the backup directory.
-                    backup_copy = pl.safe_backup_rel(entry.get("backup_rel"), backup_dir)
-                    pl.assert_no_symlink(backup_copy, backup_dir)
-                except (TypeError, ValueError) as exc:
-                    errors.append(f"{rel}: invalid backup_rel in manifest: {exc}")
-                    continue
-                if backup_copy.is_symlink():
-                    errors.append(f"{rel}: backup copy is a symlink")
-                elif not backup_copy.is_file():
-                    errors.append(f"{rel}: backup copy missing")
-                elif pl.sha256_file(backup_copy) != entry.get("sha256_before"):
-                    errors.append(f"{rel}: backup copy hash mismatch")
-                try:
-                    current_target = pl.safe_relpath(rel, args.hermes_home)
-                    pl.assert_no_symlink(current_target, args.hermes_home)
+                    root = pl.resolve_root(rel, args.hermes_home, shared_dir=m_shared)
+                    current_target = pl.safe_relpath(rel, args.hermes_home, shared_dir=m_shared)
+                    pl.assert_no_symlink(current_target, root)
                 except ValueError as exc:
                     errors.append(f"{rel}: {exc}")
                     continue
@@ -135,7 +146,11 @@ def verify(args: argparse.Namespace) -> list[str]:
             # manifests without snapshots skip this check.
             tree_after = manifest.get("tree_after")
             if isinstance(tree_after, dict) and tree_after:
-                current_tree = pl.snapshot_tree(args.hermes_home)
+                current_tree = pl.snapshot_tree(
+                    args.hermes_home,
+                    shared_dir=m_shared,
+                    include_shared=shared_mode,
+                )
                 if current_tree != tree_after:
                     added = sorted(set(current_tree) - set(tree_after))
                     removed = sorted(set(tree_after) - set(current_tree))

@@ -54,6 +54,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Apply an approved SKM proposal")
     ap.add_argument("proposal", type=Path, nargs="?")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument(
+        "--no-git-push",
+        action="store_true",
+        help="skip automatic git commit/push for publish_shared/update_shared",
+    )
+    ap.add_argument(
+        "--no-rescan",
+        action="store_true",
+        help="skip automatic scan_skills.py refresh after shared publish/update",
+    )
     ap.add_argument("--change-id", default=None)
     ap.add_argument(
         "--recover",
@@ -102,10 +112,12 @@ def write_manifest(
 ) -> None:
     manifest = {
         "operation": "apply SKM proposal",
+        "action": pl.proposal_action(proposal),
         "proposal_id": proposal.get("proposal_id"),
         "change_id": entries[0].get("change_id") if entries else None,
         "created_utc": now_utc(),
         "hermes_home": str(Path(proposal.get("_hermes_home", ""))) if proposal.get("_hermes_home") else None,
+        "shared_skills_dir": str(Path(proposal.get("_shared_dir", ""))) if proposal.get("_shared_dir") else None,
         "files": entries,
         "protected": protected,
         # L-1: full skills-tree snapshots; verify_changes.py uses them to
@@ -211,12 +223,17 @@ def recover_change(change_id: str, base_dir: Path, hermes_home: Path) -> int:
     if phase == "backing_up":
         # Crash while backing up: nothing may have been applied yet. Only
         # clean up the partial backup if every target is still at baseline.
+        shared_dir = Path(state["shared_skills_dir"]) if state.get("shared_skills_dir") else pl.load_shared_skills_dir(base_dir)
         changed_targets: list[str] = []
         for rel, before in targets.items():
             try:
-                target = pl.safe_relpath(rel, hermes_home)
-                pl.assert_no_symlink(target, hermes_home)
-                if not target.is_file() or pl.sha256_file(target) != before:
+                root = pl.resolve_root(rel, hermes_home, shared_dir=shared_dir)
+                target = pl.safe_relpath(rel, hermes_home, shared_dir=shared_dir)
+                pl.assert_no_symlink(target, root)
+                if before == pl.ABSENT_SENTINEL:
+                    if target.exists():
+                        changed_targets.append(rel)
+                elif not target.is_file() or pl.sha256_file(target) != before:
                     changed_targets.append(rel)
             except (ValueError, OSError):
                 changed_targets.append(rel)
@@ -247,11 +264,13 @@ def recover_change(change_id: str, base_dir: Path, hermes_home: Path) -> int:
         if not files:
             print("FAIL: MANIFEST lists no files")
             return 1
+        m_shared = Path(manifest["shared_skills_dir"]) if manifest.get("shared_skills_dir") else pl.load_shared_skills_dir(base_dir)
         all_after = True
         for entry in files:
             try:
-                target = pl.safe_relpath(entry["path"], hermes_home)
-                pl.assert_no_symlink(target, hermes_home)
+                root = pl.resolve_root(entry["path"], hermes_home, shared_dir=m_shared)
+                target = pl.safe_relpath(entry["path"], hermes_home, shared_dir=m_shared)
+                pl.assert_no_symlink(target, root)
                 if pl.sha256_file(target) != entry.get("sha256_after"):
                     all_after = False
                     break
@@ -297,22 +316,69 @@ def recover_change(change_id: str, base_dir: Path, hermes_home: Path) -> int:
     return 1
 
 
-def git_apply(diff: str, hermes_home: Path, check_only: bool) -> tuple[bool, str]:
+def git_apply(
+    diff: str,
+    hermes_home: Path,
+    check_only: bool,
+    *,
+    shared_dir: Path | None = None,
+    is_shared: bool = False,
+) -> tuple[bool, str]:
+    cwd = shared_dir.resolve() if (is_shared and shared_dir is not None) else hermes_home
+    patch_text = pl.prepare_diff_for_root(diff, is_shared=is_shared)
     with tempfile.NamedTemporaryFile("w", suffix=".diff", delete=False, encoding="utf-8", newline="\n") as fh:
-        fh.write(diff if diff.endswith("\n") else diff + "\n")
+        fh.write(patch_text)
         tmp = fh.name
     try:
         cmd = ["git", "apply"]
         if check_only:
             cmd.append("--check")
         cmd.append(tmp)
-        proc = subprocess.run(cmd, cwd=str(hermes_home), capture_output=True, text=True)
+        proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
         return proc.returncode == 0, (proc.stderr or proc.stdout).strip()
     finally:
         try:
             os.unlink(tmp)
         except OSError:
             pass
+
+
+
+def git_commit_and_push_shared(shared_dir: Path, proposal: dict) -> tuple[bool, str]:
+    """Stage ONLY this proposal's target_files in shared_dir, commit, and push."""
+    rel_paths: list[str] = []
+    for rel in proposal.get("target_files") or []:
+        norm = str(rel).strip().replace("\\", "/")
+        if not norm.startswith("shared/"):
+            return False, f"non-shared target file refused for git push: {rel}"
+        rel_paths.append(norm[len("shared/"):])
+    if not rel_paths:
+        return False, "no target_files to commit"
+
+    verb = "publish" if pl.proposal_action(proposal) == "publish_shared" else "update"
+    skill = proposal.get("target_skill", "unknown")
+    pid = proposal.get("proposal_id", "unknown")
+    msg = f"feat(skill): {verb} {skill} (proposal {pid})"
+
+    def run_git(cmd_args: list[str]) -> tuple[bool, str]:
+        proc = subprocess.run(
+            ["git", "-C", str(shared_dir), *cmd_args],
+            capture_output=True,
+            text=True,
+        )
+        out = (proc.stdout + "\n" + proc.stderr).strip()
+        return proc.returncode == 0, out
+
+    ok, out = run_git(["add", "--", *rel_paths])
+    if not ok:
+        return False, f"git add failed: {out}"
+    ok, out = run_git(["commit", "-m", msg, "--", *rel_paths])
+    if not ok:
+        return False, f"git commit failed: {out}"
+    ok, out = run_git(["push"])
+    if not ok:
+        return False, f"git push failed: {out}"
+    return True, f"committed and pushed: {msg}"
 
 
 def rollback(change_id: str, base_dir: Path, hermes_home: Path) -> None:
@@ -394,8 +460,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: backup directory already exists: {backup_dir}")
         return 1
 
+    shared_mode = pl.is_shared_action(proposal)
+    shared_dir = pl.load_shared_skills_dir(base_dir) if shared_mode else None
     diff = proposal["diff"]
-    ok, msg = git_apply(diff, hermes_home, check_only=True)
+    ok, msg = git_apply(diff, hermes_home, check_only=True, shared_dir=shared_dir, is_shared=shared_mode)
     if not ok:
         print(f"FAIL: git apply --check failed: {msg}")
         return 1
@@ -413,6 +481,8 @@ def main(argv: list[str] | None = None) -> int:
         {
             "change_id": change_id,
             "proposal_id": proposal["proposal_id"],
+            "action": pl.proposal_action(proposal),
+            "shared_skills_dir": str(shared_dir) if shared_dir else None,
             "phase": "backing_up",
             "created_utc": now_utc(),
             "targets": {rel: proposal["baseline_sha256"][rel] for rel in proposal["target_files"]},
@@ -425,18 +495,35 @@ def main(argv: list[str] | None = None) -> int:
     (backup_dir / "files").mkdir()
     try:
         for rel in proposal["target_files"]:
-            src = pl.safe_relpath(rel, hermes_home)
-            pl.assert_no_symlink(src, hermes_home)
+            root = pl.resolve_root(rel, hermes_home, shared_dir=shared_dir)
+            src = pl.safe_relpath(rel, hermes_home, shared_dir=shared_dir)
+            pl.assert_no_symlink(src, root)
+            expected_before = proposal["baseline_sha256"][rel]
+            if expected_before == pl.ABSENT_SENTINEL and pl.proposal_action(proposal) == "publish_shared":
+                if src.exists():
+                    raise RuntimeError(f"{rel}: target appeared before publish_shared")
+                manifest_entries.append(
+                    {
+                        "change_id": change_id,
+                        "path": rel,
+                        "existed": False,
+                        "bytes": 0,
+                        "sha256_before": pl.ABSENT_SENTINEL,
+                        "backup_rel": None,
+                    }
+                )
+                continue
             dst = backup_dir / "files" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             before = pl.sha256_file(src)
-            if before != proposal["baseline_sha256"][rel]:
+            if before != expected_before:
                 raise RuntimeError(f"{rel}: hash changed while backing up")
             manifest_entries.append(
                 {
                     "change_id": change_id,
                     "path": rel,
+                    "existed": True,
                     "bytes": src.stat().st_size,
                     "sha256_before": before,
                     "backup_rel": str(dst.relative_to(backup_dir)),
@@ -459,9 +546,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # L-1: snapshot the whole skills tree before any write; combined with the
     # post-apply snapshot it proves the applied change set == target_files.
-    tree_before = pl.snapshot_tree(hermes_home)
+    tree_before = pl.snapshot_tree(hermes_home, shared_dir=shared_dir, include_shared=shared_mode)
 
-    write_manifest(backup_dir, manifest_entries, protected, {**proposal, "_hermes_home": hermes_home}, tree_before)
+    write_manifest(
+        backup_dir,
+        manifest_entries,
+        protected,
+        {**proposal, "_hermes_home": hermes_home, "_shared_dir": shared_dir},
+        tree_before,
+    )
     (backup_dir / "ROLLBACK.md").write_text(
         "# Rollback\n\n"
         f"Change: `{change_id}`  Proposal: `{proposal['proposal_id']}`\n\n"
@@ -473,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     update_state(backup_dir, "applying")
 
-    ok, msg = git_apply(diff, hermes_home, check_only=False)
+    ok, msg = git_apply(diff, hermes_home, check_only=False, shared_dir=shared_dir, is_shared=shared_mode)
     if not ok:
         print(f"FAIL: git apply failed, rolling back: {msg}")
         rollback(change_id, base_dir, hermes_home)
@@ -490,10 +583,11 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path = backup_dir / "MANIFEST.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for entry in manifest["files"]:
-        target = pl.safe_relpath(entry["path"], hermes_home)
-        pl.assert_no_symlink(target, hermes_home)
+        root = pl.resolve_root(entry["path"], hermes_home, shared_dir=shared_dir)
+        target = pl.safe_relpath(entry["path"], hermes_home, shared_dir=shared_dir)
+        pl.assert_no_symlink(target, root)
         entry["sha256_after"] = pl.sha256_file(target)
-    manifest["tree_after"] = pl.snapshot_tree(hermes_home)
+    manifest["tree_after"] = pl.snapshot_tree(hermes_home, shared_dir=shared_dir, include_shared=shared_mode)
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     verify_script = Path(__file__).with_name("verify_changes.py")
@@ -542,6 +636,38 @@ def main(argv: list[str] | None = None) -> int:
             f"backup: {backup_dir}",
         ],
     )
+    if shared_mode and shared_dir is not None and not args.no_git_push and (shared_dir / ".git").exists():
+        g_ok, g_msg = git_commit_and_push_shared(shared_dir, proposal)
+        if not g_ok:
+            append_log(
+                base_dir / "logs" / "error-log.md",
+                f"{datetime.now():%Y-%m-%d}（{change_id} 共享库 Git 推送失败）",
+                [f"proposal: {proposal['proposal_id']}", g_msg],
+            )
+            print(f"FAIL: applied {change_id}, but git push failed: {g_msg}")
+            return 1
+        print(f"PASS (git): {g_msg}")
+
+    if shared_mode and not args.no_rescan:
+        scan_script = Path(__file__).with_name("scan_skills.py")
+        if scan_script.is_file():
+            s_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(scan_script),
+                    "--skills-dir", str(hermes_home / "skills"),
+                    "--config-path", str(hermes_home / "config.yaml"),
+                    "--out-dir", str(base_dir / "registry"),
+                    "--scan-log", str(base_dir / "logs" / "scan-log.md"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if s_proc.returncode == 0:
+                print("PASS (rescan): registry refreshed")
+            else:
+                print(f"WARNING: rescan failed (exit {s_proc.returncode}): {(s_proc.stderr or s_proc.stdout).strip()}")
+
     print(f"PASS: applied {change_id}")
     return 0
 

@@ -117,25 +117,37 @@ def touched_skills(data: dict) -> list[str]:
     skills = []
     for rel in data.get("target_files") or []:
         parts = Path(str(rel).replace("\\", "/")).parts
-        if len(parts) >= 2 and parts[0] == "skills":
+        if len(parts) >= 2 and parts[0] in ("skills", "shared"):
             skills.append(parts[1])
     return list(dict.fromkeys(skills))
 
 
-def hash_rows(base_dir: Path, hermes_home: Path, data: dict) -> list[dict]:
+def hash_rows(base_dir: Path, hermes_home: Path, data: dict, lint=None) -> list[dict]:
     baseline = data.get("baseline_sha256") or {}
+    if lint is None:
+        lint = load_lint(base_dir)
+    action = lint.proposal_action(data) if hasattr(lint, "proposal_action") else "patch_private"
+    shared_dir = lint.load_shared_skills_dir(base_dir) if hasattr(lint, "load_shared_skills_dir") else None
     rows = []
     for rel, expected in baseline.items():
-        target = hermes_home / str(rel)
+        try:
+            target = lint.safe_relpath(rel, hermes_home, shared_dir=shared_dir)
+        except Exception:
+            target = hermes_home / str(rel)
         exists = target.is_file() and not target.is_symlink()
-        current = sha256_file(target) if exists else None
+        if str(expected) == "absent" and action == "publish_shared":
+            current = "absent" if not exists else sha256_file(target)
+            match = not exists
+        else:
+            current = sha256_file(target) if exists else None
+            match = bool(exists and current == expected)
         rows.append(
             {
                 "path": str(rel),
                 "baseline": str(expected),
                 "current": current,
                 "exists": exists,
-                "match": bool(exists and current == expected),
+                "match": match,
                 "bytes": target.stat().st_size if exists else None,
             }
         )

@@ -18,6 +18,7 @@ manager:
 hermes:
   home: @HERMES_HOME@
   skills_dir: @SKILLS_DIR@                        # 用户技能目录（盘点主对象）
+  shared_skills_dir: ""                           # 可选：公共共享技能库目录（跨工具只读共享）
   bundled_skills_dir: @BUNDLED_SKILLS_DIR@        # 内置技能源（只读参考）
   config_path: @CONFIG_PATH@                      # 只读，禁止修改
   skills_loader_source: @LOADER_SOURCE@           # 加载逻辑证据，只读

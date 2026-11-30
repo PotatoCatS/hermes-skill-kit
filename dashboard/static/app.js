@@ -19,6 +19,10 @@
     external: '外部',
     unknown: '未知',
   };
+  const SCOPE = {
+    private: '私有库',
+    shared: '公共书架',
+  };
   /* 产生方式：后端按清单与 ledger 证据推断，界面只显示与手工更正 */
   const ORIGIN = {
     official: ['官方发布', ''],
@@ -66,7 +70,7 @@
   const AUDIT_KIND_NAME = { quality: '质量', security: '安全', duplication: '重复', updates: '更新' };
 
   const state = {
-    skills: { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', sort: 'name', order: 'asc' },
+    skills: { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: '', sort: 'name', order: 'asc' },
     reports: { kind: 'daily' },
     audits: {
       tab: 'overview', page: 1, pageSize: 20, q: '', grade: '', level: '', update: '',
@@ -778,7 +782,7 @@
     return `<tr data-name="${esc(x.name)}">`
       + `<td><div class="name"><button class="star${x.favorite ? ' on' : ''}" data-fav="${esc(x.name)}"`
       + ` title="${x.favorite ? '取消常用' : '加入常用'}" aria-label="${x.favorite ? '取消常用' : '加入常用'}"`
-      + ` aria-pressed="${x.favorite ? 'true' : 'false'}">${x.favorite ? '★' : '☆'}</button><span>${esc(x.name)}</span></div></td>`
+      + ` aria-pressed="${x.favorite ? 'true' : 'false'}">${x.favorite ? '★' : '☆'}</button><span>${esc(x.name)}</span>${x.scope === 'shared' ? ' ' + badge('公共', 'ok') : ''}</div></td>`
       + `<td class="intro"><div class="desc" title="${esc(desc)}">${tag}${esc(desc)}</div></td>`
       + `<td>${esc(catLabel(x.category))}</td>`
       + `<td>${esc(x.version || '—')}</td>`
@@ -796,7 +800,7 @@
     let res;
     try {
       res = await api('/api/skills', {
-        q: s.q, category: s.category, status: s.status, source: s.source, origin: s.origin,
+        q: s.q, category: s.category, status: s.status, source: s.source, origin: s.origin, scope: s.scope,
         sort: s.sort, order: s.order, page: s.page, page_size: s.pageSize,
       });
     } catch (e) {
@@ -817,6 +821,7 @@
     fillSelect(stSel, res.facets.statuses, Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [k, v[0]])), s.status);
     fillSelect(srcSel, res.facets.sources, SOURCE, s.source);
     fillSelect($('#skill-origin'), ORIGIN_ORDER, ORIGIN_LABELS, s.origin);
+    fillSelect($('#skill-scope'), (res.facets && res.facets.scopes) || ['private', 'shared'], SCOPE, s.scope);
 
     tbody.innerHTML = res.items.length
       ? res.items.map(skillRow).join('')
@@ -850,8 +855,9 @@
     $('#skill-status').addEventListener('change', (e) => { state.skills.status = e.target.value; reload(); });
     $('#skill-source').addEventListener('change', (e) => { state.skills.source = e.target.value; reload(); });
     $('#skill-origin').addEventListener('change', (e) => { state.skills.origin = e.target.value; reload(); });
+    $('#skill-scope').addEventListener('change', (e) => { state.skills.scope = e.target.value; reload(); });
     $('#skill-reset').addEventListener('click', () => {
-      state.skills = { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', sort: 'name', order: 'asc' };
+      state.skills = { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: '', sort: 'name', order: 'asc' };
       $('#skill-q').value = '';
       loadSkills();
     });
@@ -908,6 +914,7 @@
     html += '<div class="detail-grid">'
       + cell('分类', catLabel(d.category))
       + cell('版本', d.version || '—')
+      + cell('范围', SCOPE[d.scope] || '私有库')
       + cell('来源', SOURCE[d.source_type] || d.source_type || '未知')
       + cell('产生方式', originLabel(d.origin)[0])
       + cell('加载状态', st[0])

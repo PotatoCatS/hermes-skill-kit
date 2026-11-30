@@ -34,7 +34,7 @@ import os
 import sys
 import tempfile
 
-SCRIPT_VERSION = "1.1.0"
+SCRIPT_VERSION = "1.2.0"
 
 CATEGORY_KEYS = {
     "autonomous-ai-agents", "creative", "devops", "email", "media",
@@ -204,7 +204,7 @@ def read_skills_config(path, errors):
     return result
 
 
-def scan_dir(root, errors):
+def scan_dir(root, errors, scope="private"):
     """扫描一个技能目录，返回 {绝对路径: skill 记录}。"""
     skills = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -266,6 +266,7 @@ def scan_dir(root, errors):
             "relative_path": rel_path,
             "source": root,
             "source_type": "unknown",
+            "scope": scope,
             "load_status": load_status,
             "platforms": platforms,
             "requires_toolsets": hermes_meta.get("requires_toolsets") or [],
@@ -317,7 +318,9 @@ def render_inventory_md(registry, skills_dir, bundled_dir):
         if info.get("status") == "not_configured":
             lines.append("| %s | — | 未配置 | — |" % name)
         else:
-            lines.append("| %s | %s | %s | — |" % (name, info.get("path", "-"), info.get("status", "-")))
+            p_disp = ", ".join(info.get("paths", [])) if info.get("paths") else info.get("path", "-")
+            cnt_disp = str(info["skill_count"]) if "skill_count" in info else "—"
+            lines.append("| %s | %s | %s | %s |" % (name, p_disp, info.get("status", "-"), cnt_disp))
     for pr in roots.get("project_roots", {}).get("roots", []):
         lines.append("| 项目根目录 | %s | %s | %s |" % (
             pr.get("path"), pr.get("status"),
@@ -337,6 +340,7 @@ def render_inventory_md(registry, skills_dir, bundled_dir):
     lines.append("")
     lines.append("## 统计")
     lines.append("")
+    lines.append("- 按范围：%s" % "；".join("%s %d" % (k, v) for k, v in sorted(_count_by(skills, "scope").items())))
     lines.append("- 按来源：%s" % "；".join("%s %d" % (k, v) for k, v in sorted(_count_by(skills, "source_type").items())))
     lines.append("- 按分类：%s" % "；".join("%s %d" % (k, v) for k, v in sorted(_count_by(skills, "category").items())))
     lines.append("- 按加载状态：%s" % "；".join("%s %d" % (k, v) for k, v in sorted(_count_by(skills, "load_status").items())))
@@ -350,7 +354,7 @@ def render_inventory_md(registry, skills_dir, bundled_dir):
         lines.append("### %s（%d）" % (cat, len(by_cat[cat])))
         lines.append("")
         for rec in sorted(by_cat[cat], key=lambda r: r["name"]):
-            flag = ""
+            flag = "【公共书架】" if rec.get("scope") == "shared" else ""
             if rec["load_status"] == "gated_by_platform":
                 flag = "【平台门控】"
             if rec["requires_toolsets"]:
@@ -442,10 +446,27 @@ def main(argv=None):
 
     # 2) 配置中的 external_dirs / create_dir（只读解析）
     cfg = read_skills_config(args.config_path, errors)
-    if cfg["external_dirs"] is not None:
+    if cfg["external_dirs"]:
+        ext_details = []
+        ext_total = 0
+        for raw_ext in cfg["external_dirs"]:
+            ext_path = os.path.abspath(os.path.expandvars(os.path.expanduser(raw_ext)))
+            if os.path.isdir(ext_path):
+                ext_skills = scan_dir(ext_path, errors, scope="shared")
+                skills.update(ext_skills)
+                ext_total += len(ext_skills)
+                ext_details.append({"path": ext_path, "status": "present", "skill_count": len(ext_skills)})
+            else:
+                ext_details.append({"path": ext_path, "status": "missing", "skill_count": 0})
+                errors.append({"path": ext_path, "error": "外部共享技能目录不存在或不可访问"})
         meta["roots"]["external_dirs"] = {
-            "status": "configured", "paths": cfg["external_dirs"],
-            "note": "本版脚本仅记录配置，不扫描外部目录（如已启用请联系用户确认）"}
+            "status": "scanned",
+            "paths": cfg["external_dirs"],
+            "skill_count": ext_total,
+            "details": ext_details,
+        }
+    elif cfg["external_dirs"] is not None:
+        meta["roots"]["external_dirs"] = {"status": "configured_empty", "paths": [], "skill_count": 0}
     else:
         meta["roots"]["external_dirs"] = {"status": "not_configured"}
     if cfg["create_dir"] is not None:
@@ -515,7 +536,9 @@ def main(argv=None):
 
     # 7) source_type 判定
     for _p, rec in skills.items():
-        if rec["name"] in bundled_by_name:
+        if rec.get("scope") == "shared":
+            rec["source_type"] = "external"
+        elif rec["name"] in bundled_by_name:
             rec["source_type"] = ("builtin" if bundled_by_name[rec["name"]] == rec["sha256"]
                                   else "builtin-shadow")
         else:

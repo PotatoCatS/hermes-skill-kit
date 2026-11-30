@@ -240,7 +240,7 @@ cp -f "$PIPELINE_DIR"/scripts/*.py "$BASE_DIR/scripts/"
 chmod 755 "$BASE_DIR"/scripts/*.py
 ok "脚本已同步到 $BASE_DIR/scripts"
 
-for f in audit-rules.md category-rules.md security-rules.md; do
+for f in audit-rules.md category-rules.md security-rules.md shared-translation-rules.md; do
   if [[ -f "$BASE_DIR/config/$f" ]]; then
     ok "保留已有规则: config/$f"
   else

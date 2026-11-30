@@ -120,6 +120,7 @@ def audit_rows():
                 "name": item.get("name"),
                 "category": item.get("category"),
                 "source_type": item.get("source_type"),
+        "scope": item.get("scope") or "private",
                 "load_status": item.get("load_status"),
                 "quality_total": quality.get("total"),
                 "quality_grade": quality.get("grade"),
@@ -189,6 +190,7 @@ def dashboard():
     default_root = roots.get("default_skills_dir", {})
     by_category = Counter(x.get("category") or "未分类" for x in items)
     by_source = Counter(x.get("source_type") or "unknown" for x in items)
+    by_scope = Counter(x.get("scope") or "private" for x in items)
     by_status = Counter(x.get("load_status") or "unknown" for x in items)
     by_origin = Counter(origins.origin_for(x)["origin"] for x in items)
     compare = sorted((BASE / "registry").glob("compare-report-*.md"))
@@ -201,6 +203,7 @@ def dashboard():
         "by_status": dict(by_status),
         "by_category": dict(by_category.most_common()),
         "by_source": dict(by_source.most_common()),
+        "by_scope": dict(by_scope.most_common()),
         "by_origin": dict(by_origin.most_common()),
         "origin_orphans": len(origins.orphans(items)),
         "origin_error": origins.overlay_error(),

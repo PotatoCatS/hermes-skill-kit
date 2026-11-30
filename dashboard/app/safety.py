@@ -19,6 +19,23 @@ HERMES_HOME = Path(
 BASE = Path(os.environ.get("SKD_BASE_DIR", str(HERMES_HOME / "skill-management")))
 SKILLS_DIR = Path(os.environ.get("SKD_SKILLS_DIR", str(HERMES_HOME / "skills")))
 
+
+def _resolve_shared_skills_dir() -> Path | None:
+    env_val = os.environ.get("SKD_SHARED_SKILLS_DIR") or os.environ.get("SKM_SHARED_SKILLS_DIR")
+    if env_val and env_val.strip():
+        return Path(os.path.expandvars(os.path.expanduser(env_val.strip()))).resolve()
+    cfg = BASE / "config" / "manager-config.yaml"
+    if cfg.is_file():
+        try:
+            import yaml
+            data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+            val = (data.get("hermes") or {}).get("shared_skills_dir")
+            if isinstance(val, str) and val.strip():
+                return Path(os.path.expandvars(os.path.expanduser(val.strip()))).resolve()
+        except Exception:
+            pass
+    return None
+
 ALLOWED_ROOTS = {
     "reports": BASE / "reports",
     "audits": BASE / "audits",
@@ -59,11 +76,14 @@ def read_text(root_key: str, relative: str) -> str:
 
 
 def skill_file(skill_path: str, name: str = "SKILL.md") -> Path:
-    """Read a file inside one skill directory, refusing symlink escapes."""
-    root = SKILLS_DIR.resolve()
+    """Read a file inside one skill directory (private or shared), refusing symlink escapes."""
+    roots = [SKILLS_DIR.resolve()]
+    shared = _resolve_shared_skills_dir()
+    if shared is not None:
+        roots.append(shared)
     base = Path(skill_path).resolve()
-    if root not in base.parents:
-        raise UnsafePath("skill path outside skills dir")
+    if not any(r in base.parents for r in roots):
+        raise UnsafePath("skill path outside allowed skills dirs")
     candidate = (base / name).resolve()
     if base not in candidate.parents:
         raise UnsafePath("skill file escapes skill dir")

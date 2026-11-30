@@ -147,31 +147,39 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL: manifest lists no files")
         return 1
 
-    plan: list[tuple[dict, Path, Path]] = []
+    m_shared = (
+        Path(manifest["shared_skills_dir"])
+        if manifest.get("shared_skills_dir")
+        else pl.load_shared_skills_dir(base_dir)
+    )
+    plan: list[tuple[dict, Path, Path | None, Path]] = []
     errors: list[str] = []
     for entry in entries:
         rel = entry.get("path")
         try:
-            target = pl.safe_relpath(rel, hermes_home)
-            pl.assert_no_symlink(target, hermes_home)
+            root = pl.resolve_root(rel, hermes_home, shared_dir=m_shared)
+            target = pl.safe_relpath(rel, hermes_home, shared_dir=m_shared)
+            pl.assert_no_symlink(target, root)
         except ValueError as exc:
             errors.append(f"{rel}: {exc}")
             continue
-        backup_copy: Path
-        try:
-            # L-6: backup_rel must stay inside the backup directory.
-            backup_copy = pl.safe_backup_rel(entry.get("backup_rel"), backup_dir)
-            pl.assert_no_symlink(backup_copy, backup_dir)
-        except ValueError as exc:
-            errors.append(f"{rel}: {exc}")
-            continue
-        if not backup_copy.is_file():
-            errors.append(f"{rel}: backup copy missing")
-            continue
-        actual = pl.sha256_file(backup_copy)
-        if actual != entry.get("sha256_before"):
-            errors.append(f"{rel}: backup copy hash mismatch")
-            continue
+        existed = entry.get("existed", True) and entry.get("sha256_before") != pl.ABSENT_SENTINEL
+        backup_copy: Path | None = None
+        if existed:
+            try:
+                # L-6: backup_rel must stay inside the backup directory.
+                backup_copy = pl.safe_backup_rel(entry.get("backup_rel"), backup_dir)
+                pl.assert_no_symlink(backup_copy, backup_dir)
+            except ValueError as exc:
+                errors.append(f"{rel}: {exc}")
+                continue
+            if not backup_copy.is_file():
+                errors.append(f"{rel}: backup copy missing")
+                continue
+            actual = pl.sha256_file(backup_copy)
+            if actual != entry.get("sha256_before"):
+                errors.append(f"{rel}: backup copy hash mismatch")
+                continue
         if target.exists() and target.is_symlink():
             errors.append(f"{rel}: target became a symlink; refusing to write")
             continue
@@ -189,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 "nor sha256_after); refusing to overwrite"
             )
             continue
-        plan.append((entry, target, backup_copy))
+        plan.append((entry, target, backup_copy, root))
 
     if errors:
         print(f"FAIL: {len(errors)} error(s); nothing was restored")
@@ -220,7 +228,25 @@ def main(argv: list[str] | None = None) -> int:
     changed = False
     restored: list[str] = []
     failures: list[str] = []
-    for entry, target, backup_copy in plan:
+    for entry, target, backup_copy, root in plan:
+        if backup_copy is None:
+            # File did not exist before apply (publish_shared): remove it and prune empty parent dirs up to root.
+            if not target.exists():
+                continue
+            try:
+                target.unlink()
+                parent = target.parent
+                while parent != root and root in parent.parents:
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        break
+                    parent = parent.parent
+                changed = True
+                restored.append(entry["path"] + " (removed)")
+            except OSError as exc:
+                failures.append(f"{entry['path']}: {exc}")
+            continue
         if target.is_file() and pl.sha256_file(target) == entry["sha256_before"]:
             continue
         try:
@@ -281,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{datetime.now():%Y-%m-%d}（{args.change_id} 回滚）",
             [
                 f"change_id: {args.change_id}；proposal: {proposal or 'unknown'}",
-                f"restored: {', '.join(e['path'] for e, _, _ in plan)}",
+                f"restored: {', '.join(e['path'] for e, _, _, _ in plan)}",
                 "hashes verified against MANIFEST.json",
             ],
         )

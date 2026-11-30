@@ -150,6 +150,7 @@ def list_skills(
     status: str = "",
     source: str = "",
     origin: str = "",
+    scope: str = "",
     sort: str = "name",
     order: str = "asc",
     page: int = Query(1, ge=1),
@@ -179,9 +180,11 @@ def list_skills(
         items = [x for x in items if (x.get("source_type") or "") == source]
     if origin:
         items = [x for x in items if (x.get("origin") or "") == origin]
+    if scope:
+        items = [x for x in items if (x.get("scope") or "private") == scope]
 
     allowed_sort = {
-        "name", "category", "source_type", "origin", "load_status", "total_bytes", "file_count",
+        "name", "category", "source_type", "origin", "scope", "load_status", "total_bytes", "file_count",
     }
     sort_key = sort if sort in allowed_sort else "name"
     items.sort(key=lambda x: (x.get(sort_key) is None, x.get(sort_key)), reverse=(order == "desc"))
@@ -199,6 +202,7 @@ def list_skills(
             "statuses": sorted({x.get("load_status") or "unknown" for x in (data.skill_summary(i) for i in data.skills())}),
             "sources": sorted({x.get("source_type") or "unknown" for x in (data.skill_summary(i) for i in data.skills())}),
             "origins": sorted({x.get("origin") or "unknown" for x in (data.skill_summary(i) for i in data.skills())}),
+            "scopes": ["private", "shared"],
         },
     }
 

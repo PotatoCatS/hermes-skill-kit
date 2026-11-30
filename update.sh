@@ -265,7 +265,7 @@ chmod 755 "$BASE_DIR"/scripts/*.py
 ok "脚本已同步（$(ls "$BASE_DIR"/scripts/*.py | wc -l) 个）"
 
 step "7. 规则与提示词"
-for f in audit-rules.md category-rules.md security-rules.md; do
+for f in audit-rules.md category-rules.md security-rules.md shared-translation-rules.md; do
   if [[ -f "$BASE_DIR/config/$f" ]]; then
     ok "保留已有规则: config/$f"
   else
