@@ -275,7 +275,7 @@ python3 ~/.hermes/skill-management/scripts/scan_skills.py
 验收：
 - `registry/skills.json` 中 `scan_meta.roots.external_dirs.status` 为 `"scanned"`；
 - 共享技能条目带有 `"scope": "shared"` 与 `"source_type": "external"`；
-- 刷新网页看板 <http://localhost:8000>，技能清单的“范围 → 公共书架”筛选可正常列出共享技能。
+- 刷新网页看板 <http://localhost:8000>，顶栏切换至 **「公共书架」** 模块可列出共享技能，工具栏右侧会显示只读的 **Git 工作区状态徽章**，并支持一键点击 **「刷新盘点」**。
 
 ### 5. 开启计划外变更的只读 Git 门控巡检
 

@@ -1,5 +1,21 @@
 # 变更记录
 
+## v0.3.0 — 2026-11-30
+
+### 新增
+
+- **SharedSkills 公共书架支持**：`scan_skills.py`（v1.3.0）开启对 `config.yaml` 中 `external_dirs` 的只读扫描，区分 `scope`（`private` / `shared`），并将跨范围正常共存单独归入 `shared_mirrors`，仅同范围重名计入 `name_collisions`。
+- **受控发布与回滚管线**：`proposal_lint.py`、`apply_proposal.py`、`verify_changes.py`、`rollback_change.py` 新增 `publish_shared`（支持 `absent` 新建基线）与 `update_shared` 动作；审批执行校验通过后默认精准提交推送到共享 Git 仓并自动刷新花名册，回滚后同样自动刷新花名册。
+- **通用化翻译规范与只读 Git 门控**：新增 `pipeline/config/shared-translation-rules.md` 与只读巡检脚本 `pipeline/scripts/check_shared_git.py`（静态安全扫描 + 未提交变更拦截，绝不自动 commit/push）。
+- **看板升级**：顶栏「技能清单」拆分为 **「私有库」** 与 **「公共书架」** 两个独立模块；仪表盘拆分私有/公共与双库共存计数；新增只读 `GET /api/shared/git-status`（公共书架 Git 状态徽章）与受控 `POST /api/scan/refresh`（「刷新盘点」按钮）。
+- **多设备与多 Agent 复用手册**：新增 [多设备与多 Agent 复用手册（SharedSkills）](docs/SHARED-SKILLS.md)，内置 6 份前置的按步骤 Agent 操作提示词（含写给 Hermes 的大管家规范与新装 Agent 接入提示词）。
+
+### 修复
+
+- 修复 `skill_summary` 漏传 `scope` 字段导致公共书架列表为空的问题。
+- 修复私有库与公共书架存在同名技能时，在看板点击星标、排序或修改产生方式触发 `409 Conflict` 的问题；公共书架的 `favorites` / `origins` 存储键统一加 `shared:` 前缀防碰撞，详情抽屉支持 `?scope=` 精准区分。
+- 修复 `skm_bridge.py` 校验 `publish_shared` 提案时未识别 `shared/` 前缀与 `absent` 基线导致前端误报校验失败的问题。
+
 ## v0.2.0 — 2026-11-16
 
 ### 新增
