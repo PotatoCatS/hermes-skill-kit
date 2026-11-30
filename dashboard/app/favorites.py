@@ -41,9 +41,10 @@ class FavoriteFull(FavoriteError):
 
 def skill_key(item):
     rel = (item.get("relative_path") or "").strip()
-    if rel:
-        return rel
-    return "name:" + (item.get("name") or "")
+    base = rel if rel else ("name:" + (item.get("name") or ""))
+    if (item.get("scope") or "private") == "shared":
+        return "shared:" + base
+    return base
 
 
 def _stat_key(path: Path):

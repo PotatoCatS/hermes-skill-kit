@@ -557,3 +557,69 @@ def logs(kind: str = "change") -> dict:
         "truncated": size > LOG_MAX_BYTES,
         "mtime": _iso_from_ts(path.stat().st_mtime),
     }
+
+
+def shared_git_status() -> dict:
+    """Pure read-only Git & static risk status for SharedSkills (never writes reports or commits)."""
+    script = BASE / "scripts" / "check_shared_git.py"
+    if not script.is_file():
+        return {"configured": False, "status": "unavailable", "message": "未安装 check_shared_git.py"}
+    res = _run(
+        [
+            PYTHON,
+            str(script),
+            "--base-dir",
+            str(BASE),
+            "--json",
+            "--no-write-report",
+        ],
+        timeout=20,
+    )
+    raw = (res["stdout"] or "").strip()
+    if res["code"] in (0, 2) and raw:
+        try:
+            payload = json.loads(raw)
+            payload["configured"] = True
+            return payload
+        except ValueError:
+            pass
+    err = (res["stderr"] or raw or f"exit {res['code']}").strip()
+    if "未配置" in err or "不存在" in err:
+        return {"configured": False, "status": "not_configured", "message": err}
+    return {"configured": True, "status": "error", "message": err[:400]}
+
+
+def refresh_scan() -> dict:
+    """Run read-only scan_skills.py to refresh registry/skills.json."""
+    script = BASE / "scripts" / "scan_skills.py"
+    if not script.is_file():
+        raise ApprovalError("盘点脚本 scan_skills.py 不存在")
+    if not _EXEC_LOCK.acquire(blocking=False):
+        raise ApprovalConflict("已有执行或盘点任务正在运行，请稍后重试")
+    try:
+        res = _run(
+            [
+                PYTHON,
+                str(script),
+                "--skills-dir",
+                str(HERMES_HOME / "skills"),
+                "--config-path",
+                str(HERMES_HOME / "config.yaml"),
+                "--out-dir",
+                str(BASE / "registry"),
+                "--scan-log",
+                str(BASE / "logs" / "scan-log.md"),
+            ],
+            timeout=60,
+        )
+        ok = res["code"] == 0
+        audit_log.log_action(
+            "scan.refresh",
+            "盘点刷新成功" if ok else f"盘点刷新失败（exit {res['code']}）",
+            ok=ok,
+        )
+        if not ok:
+            raise ApprovalError((res["stderr"] or res["stdout"] or f"exit {res['code']}").strip()[:600])
+        return {"ok": True, "stdout": res["stdout"].strip()}
+    finally:
+        _EXEC_LOCK.release()

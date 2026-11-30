@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from datetime import datetime
@@ -42,6 +43,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             os.environ.get("SKM_BASE_DIR")
             or (Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes")) / "skill-management")
         ),
+    )
+    ap.add_argument(
+        "--no-rescan",
+        action="store_true",
+        help="skip automatic scan_skills.py refresh after rolling back a shared skill",
     )
     return ap.parse_args(argv)
 
@@ -312,6 +318,31 @@ def main(argv: list[str] | None = None) -> int:
             ],
         )
         print(f"PASS: rolled back {args.change_id} ({len(plan)} file(s) checked)")
+        if manifest.get("action") in ("publish_shared", "update_shared"):
+            if not args.no_rescan:
+                scan_script = Path(__file__).with_name("scan_skills.py")
+                if scan_script.is_file():
+                    s_proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(scan_script),
+                            "--skills-dir", str(hermes_home / "skills"),
+                            "--config-path", str(hermes_home / "config.yaml"),
+                            "--out-dir", str(base_dir / "registry"),
+                            "--scan-log", str(base_dir / "logs" / "scan-log.md"),
+                        ],
+                        capture_output=True,
+                        text=True,
+                    )
+                    if s_proc.returncode == 0:
+                        print("PASS (rescan): registry refreshed after shared rollback")
+                    else:
+                        print(f"WARNING: rescan failed (exit {s_proc.returncode})")
+            if m_shared is not None and (m_shared / ".git").exists():
+                print(
+                    f"NOTE: SharedSkills ({m_shared}) rolled back locally; "
+                    "if this change was already pushed, review `git status` and commit/revert to align remote."
+                )
     else:
         print(f"PASS: {args.change_id} is already at its pre-change state; nothing written")
     return 0

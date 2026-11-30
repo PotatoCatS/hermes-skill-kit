@@ -497,12 +497,15 @@
     const gated = d.by_status.gated_by_platform || 0;
     const archived = d.by_status.archived || 0;
 
+    const privCnt = d.private_total != null ? d.private_total : d.total;
+    const sharedCnt = d.shared_total != null ? d.shared_total : 0;
+    const mirrorCnt = d.shared_mirrors || 0;
     let html = '<div class="stat-row">'
-      + statCard('技能总数', d.total, `已确认 ${confirmed} · 平台门控 ${gated}${archived ? ' · 归档 ' + archived : ''}`)
+      + statCard('技能总数', d.total, `私有库 ${privCnt} · 公共书架 ${sharedCnt}${archived ? ' · 归档 ' + archived : ''}`)
       + statCard('已确认加载', confirmed, 'Hermes 实际加载', 'ok')
       + statCard('平台门控', gated, '当前平台不可用', 'warn')
       + statCard('占用空间', fmtBytes(d.total_bytes), '全部技能文件体积')
-      + statCard('扫描异常', d.registry_errors, `${d.collisions} 个重名冲突`, d.registry_errors ? 'bad' : 'ok')
+      + statCard('扫描异常', d.registry_errors, `${d.collisions} 个同库冲突${mirrorCnt ? ' · ' + mirrorCnt + ' 个双库共存' : ''}`, d.registry_errors ? 'bad' : 'ok')
       + statCard('最近扫描', '', `扫描器 ${d.scanner || '未知'}`, '', fmtTime(d.scanned_at))
       + '</div>';
 
@@ -715,23 +718,30 @@
     toast(ok ? '已复制调用提示，粘到对话里即可' : '复制失败，请手动选择文本', ok ? 'ok' : 'bad');
   }
 
-  async function toggleFavorite(name, on, note, btn) {
+  function scopeQuery(scope) {
+    return scope ? ('?scope=' + encodeURIComponent(scope)) : '';
+  }
+
+  async function toggleFavorite(name, on, note, btn, scope) {
+    const sc = scope || (btn && btn.dataset && btn.dataset.scope) || state.drawerScope || '';
     if (btn) btn.disabled = true;
     try {
-      if (on) await apiWrite('PUT', '/api/favorites/' + encodeURIComponent(name), { note: note || '' });
-      else await apiWrite('DELETE', '/api/favorites/' + encodeURIComponent(name));
+      const qs = scopeQuery(sc);
+      if (on) await apiWrite('PUT', '/api/favorites/' + encodeURIComponent(name) + qs, { note: note || '' });
+      else await apiWrite('DELETE', '/api/favorites/' + encodeURIComponent(name) + qs);
       toast(on ? '已加入常用' : '已移出常用', 'ok');
-      await afterFavoriteChange(name);
+      await afterFavoriteChange(name, sc);
     } catch (e) {
       toast('操作失败：' + e.message, 'bad');
       if (btn) btn.disabled = false;
     }
   }
 
-  async function moveFavorite(name, direction, btn) {
+  async function moveFavorite(name, direction, btn, scope) {
+    const sc = scope || (btn && btn.dataset && btn.dataset.scope) || '';
     if (btn) btn.disabled = true;
     try {
-      await apiWrite('POST', '/api/favorites/' + encodeURIComponent(name) + '/move', { direction });
+      await apiWrite('POST', '/api/favorites/' + encodeURIComponent(name) + '/move' + scopeQuery(sc), { direction });
       await loadDashboard();
     } catch (e) {
       toast('移动失败：' + e.message, 'bad');
@@ -751,24 +761,25 @@
     }
   }
 
-  async function saveFavoriteFromDrawer(name, already, btn) {
+  async function saveFavoriteFromDrawer(name, already, btn, scope) {
+    const sc = scope || state.drawerScope || '';
     const input = $('#fav-note');
     const note = input ? input.value.trim() : '';
     if (btn) btn.disabled = true;
     try {
-      await apiWrite('PUT', '/api/favorites/' + encodeURIComponent(name), { note });
+      await apiWrite('PUT', '/api/favorites/' + encodeURIComponent(name) + scopeQuery(sc), { note });
       toast(already ? '备注已保存' : '已加入常用', 'ok');
-      await afterFavoriteChange(name);
+      await afterFavoriteChange(name, sc);
     } catch (e) {
       toast('保存失败：' + e.message, 'bad');
       if (btn) btn.disabled = false;
     }
   }
 
-  async function afterFavoriteChange(name) {
+  async function afterFavoriteChange(name, scope) {
     if ($('#view-skills').classList.contains('active')) await loadSkills();
     if ($('#view-dashboard').classList.contains('active')) await loadDashboard();
-    if (name && !$('#drawer').classList.contains('hidden')) await openSkill(name);
+    if (name && !$('#drawer').classList.contains('hidden')) await openSkill(name, scope || state.drawerScope || '');
   }
 
   /* ---------------- skills ---------------- */
@@ -780,7 +791,7 @@
     const desc = zh || x.description || '（该技能没有填写描述）';
     const tag = zh ? '' : '<span class="desc-tag" title="中文简介尚未生成，显示的是技能自带的英文描述">未译</span>';
     return `<tr data-name="${esc(x.name)}" data-scope="${esc(x.scope || 'private')}">`
-      + `<td><div class="name"><button class="star${x.favorite ? ' on' : ''}" data-fav="${esc(x.name)}"`
+      + `<td><div class="name"><button class="star${x.favorite ? ' on' : ''}" data-fav="${esc(x.name)}" data-scope="${esc(x.scope || 'private')}"`
       + ` title="${x.favorite ? '取消常用' : '加入常用'}" aria-label="${x.favorite ? '取消常用' : '加入常用'}"`
       + ` aria-pressed="${x.favorite ? 'true' : 'false'}">${x.favorite ? '★' : '☆'}</button><span>${esc(x.name)}</span>${x.scope === 'shared' ? ' ' + badge('公共', 'ok') : ''}</div></td>`
       + `<td class="intro"><div class="desc" title="${esc(desc)}">${tag}${esc(desc)}</div></td>`
@@ -832,7 +843,7 @@
     $$('#skill-table .star[data-fav]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        toggleFavorite(btn.dataset.fav, !btn.classList.contains('on'), null, btn);
+        toggleFavorite(btn.dataset.fav, !btn.classList.contains('on'), null, btn, btn.dataset.scope);
       });
     });
 
@@ -845,6 +856,40 @@
       const active = state.skills.sort === th.dataset.sort;
       th.setAttribute('aria-sort', active ? (state.skills.order === 'asc' ? 'ascending' : 'descending') : 'none');
     });
+    loadSharedGitBadge();
+  }
+
+  async function loadSharedGitBadge() {
+    const el = $('#shared-git-badge');
+    if (!el) return;
+    if (state.skills.scope !== 'shared') {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = badge('Git 检查中…', '');
+    try {
+      const g = await api('/api/shared/git-status');
+      if (!g.configured) {
+        el.innerHTML = badge('未配置共享仓', 'warn');
+        el.title = g.message || '';
+      } else if (g.status === 'clean') {
+        el.innerHTML = badge('Git 工作区干净', 'ok');
+        el.title = (g.shared_dir || '') + ' · 无未提交或未追踪变更';
+      } else if (g.status === 'dirty') {
+        const cnt = (g.changed_files || []).length;
+        const sk = (g.affected_skills || []).join(', ') || '根目录文件';
+        el.innerHTML = badge(`Git 待确认变更 (${cnt})`, g.highest_risk === 'Critical' || g.highest_risk === 'High' ? 'bad' : 'warn');
+        el.title = `涉及：${sk} · 最高风险：${g.highest_risk || 'None'}（未自动提交，请确认安全后再入库）`;
+      } else {
+        el.innerHTML = badge('Git 状态异常', 'bad');
+        el.title = g.message || '';
+      }
+    } catch (e) {
+      el.innerHTML = badge('Git 检查失败', 'bad');
+      el.title = e.message || '';
+    }
   }
 
   function bindSkills() {
@@ -860,6 +905,23 @@
       $('#skill-q').value = '';
       loadSkills();
     });
+    const refreshBtn = $('#skill-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = '盘点中…';
+        try {
+          await apiPost('/api/scan/refresh', {});
+          toast('花名册盘点已刷新', 'ok');
+          await loadSkills();
+        } catch (e) {
+          toast('刷新盘点失败：' + e.message, 'bad');
+        } finally {
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = '刷新盘点';
+        }
+      });
+    }
     $('#skill-prev').addEventListener('click', () => {
       if (state.skills.page > 1) { state.skills.page--; loadSkills(); }
     });
@@ -899,6 +961,7 @@
       return;
     }
 
+    state.drawerScope = d.scope || scope || 'private';
     const st = STATUS[d.load_status] || [d.load_status || '未知', ''];
     let html = '';
     if (d.description) {
@@ -1055,32 +1118,34 @@
       + `<div class="origin-actions">${buttons}${reset}</div></div>`;
   }
 
-  async function setOrigin(name, origin, btn) {
+  async function setOrigin(name, origin, btn, scope) {
+    const sc = scope || state.drawerScope || '';
     btn.disabled = true;
     try {
-      await apiWrite('PUT', '/api/skills/' + encodeURIComponent(name) + '/origin', { origin });
+      await apiWrite('PUT', '/api/skills/' + encodeURIComponent(name) + '/origin' + scopeQuery(sc), { origin });
       toast('已记为' + ORIGIN[origin][0], 'ok');
-      await afterOriginChange(name);
+      await afterOriginChange(name, sc);
     } catch (e) {
       toast('保存失败：' + e.message, 'bad');
       btn.disabled = false;
     }
   }
 
-  async function clearOrigin(name, btn) {
+  async function clearOrigin(name, btn, scope) {
+    const sc = scope || state.drawerScope || '';
     btn.disabled = true;
     try {
-      await apiWrite('DELETE', '/api/skills/' + encodeURIComponent(name) + '/origin');
+      await apiWrite('DELETE', '/api/skills/' + encodeURIComponent(name) + '/origin' + scopeQuery(sc));
       toast('已恢复自动判断', 'ok');
-      await afterOriginChange(name);
+      await afterOriginChange(name, sc);
     } catch (e) {
       toast('恢复失败：' + e.message, 'bad');
       btn.disabled = false;
     }
   }
 
-  async function afterOriginChange(name) {
-    await openSkill(name);
+  async function afterOriginChange(name, scope) {
+    await openSkill(name, scope || state.drawerScope || '');
     if ($('#view-skills').classList.contains('active')) loadSkills();
   }
 

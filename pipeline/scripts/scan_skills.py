@@ -34,7 +34,7 @@ import os
 import sys
 import tempfile
 
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 CATEGORY_KEYS = {
     "autonomous-ai-agents", "creative", "devops", "email", "media",
@@ -364,12 +364,23 @@ def render_inventory_md(registry, skills_dir, bundled_dir):
                 rec["name"], rec["version"], desc, rec["relative_path"],
                 rec["source_type"], flag))
         lines.append("")
-    lines.append("## 重名冲突")
+    lines.append("## 重名冲突（同范围）")
     lines.append("")
     collisions = registry.get("name_collisions") or []
     if collisions:
         for c in collisions:
-            lines.append("- `%s` 出现在 %d 个路径：%s" % (c["name"], len(c["paths"]), "；".join(c["paths"])))
+            lines.append("- `%s`（%s）出现在 %d 个路径：%s" % (
+                c["name"], c.get("scope", "private"), len(c["paths"]), "；".join(c["paths"])))
+    else:
+        lines.append("（无）")
+    lines.append("")
+    lines.append("## 私有/公共共存（正常分发副本）")
+    lines.append("")
+    mirrors = registry.get("shared_mirrors") or []
+    if mirrors:
+        for m in mirrors:
+            lines.append("- `%s`：私有 %s ⇄ 公共 %s" % (
+                m["name"], "、".join(m["private_paths"]), "、".join(m["shared_paths"])))
     else:
         lines.append("（无）")
     lines.append("")
@@ -544,17 +555,30 @@ def main(argv=None):
         else:
             rec["source_type"] = "local"
 
-    # 8) 重名冲突（按绝对路径建索引，不会互相覆盖；此处仅登记重名情况）
-    by_name = {}
+    # 8) 重名冲突（同范围才算真冲突；私有库与公共书架同名共存记入 shared_mirrors）
+    by_scope_name = {}
+    by_name_scopes = {}
     for _p, rec in skills.items():
-        by_name.setdefault(rec["name"], []).append(rec["path"])
-    collisions = [{"name": n, "paths": ps} for n, ps in by_name.items() if len(ps) > 1]
+        sc = rec.get("scope") or "private"
+        by_scope_name.setdefault((sc, rec["name"]), []).append(rec["path"])
+        by_name_scopes.setdefault(rec["name"], {}).setdefault(sc, []).append(rec["path"])
+    collisions = [
+        {"name": n, "scope": sc, "paths": ps}
+        for (sc, n), ps in sorted(by_scope_name.items())
+        if len(ps) > 1
+    ]
+    shared_mirrors = [
+        {"name": n, "private_paths": sc_map["private"], "shared_paths": sc_map["shared"]}
+        for n, sc_map in sorted(by_name_scopes.items())
+        if "private" in sc_map and "shared" in sc_map
+    ]
 
     registry = {
         "scan_meta": meta,
         "skills": skills,
         "errors": errors,
         "name_collisions": collisions,
+        "shared_mirrors": shared_mirrors,
     }
 
     # 9) 输出（原子写入）

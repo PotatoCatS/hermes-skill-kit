@@ -199,6 +199,9 @@ def dashboard():
     audit = latest_audit_summary()
     return {
         "total": len(items),
+        "private_total": by_scope.get("private", 0),
+        "shared_total": by_scope.get("shared", 0),
+        "shared_mirrors": len(registry().get("shared_mirrors") or []),
         "by_status": dict(by_status),
         "by_category": dict(by_category.most_common()),
         "by_source": dict(by_source.most_common()),

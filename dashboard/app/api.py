@@ -215,21 +215,27 @@ def skill_detail(name: str, scope: str = ""):
     return detail
 
 
-def _one_skill(name: str):
+def _one_skill(name: str, scope: str = ""):
     matches = [x for x in data.skills() if x.get("name") == name]
+    if scope:
+        matches = [x for x in matches if (x.get("scope") or "private") == scope]
+    elif len(matches) > 1:
+        priv = [x for x in matches if (x.get("scope") or "private") == "private"]
+        if len(priv) == 1:
+            return priv[0]
     if not matches:
         raise HTTPException(status_code=404, detail=f"未找到 Skill: {name}")
     if len(matches) > 1:
         raise HTTPException(
             status_code=409,
-            detail=f"存在 {len(matches)} 个同名 Skill，无法确定要修改哪一个",
+            detail=f"同范围内存在 {len(matches)} 个同名 Skill，无法确定要修改哪一个",
         )
     return matches[0]
 
 
 @router.put("/skills/{name}/origin")
-def set_skill_origin(name: str, body: OriginBody):
-    item = _one_skill(name)
+def set_skill_origin(name: str, body: OriginBody, scope: str = ""):
+    item = _one_skill(name, scope=scope)
     key = origins.overlay_key(item)
     try:
         entry = origins.set_override(key, body.origin, body.note)
@@ -241,8 +247,8 @@ def set_skill_origin(name: str, body: OriginBody):
 
 
 @router.delete("/skills/{name}/origin")
-def clear_skill_origin(name: str):
-    item = _one_skill(name)
+def clear_skill_origin(name: str, scope: str = ""):
+    item = _one_skill(name, scope=scope)
     key = origins.overlay_key(item)
     try:
         removed = origins.clear_override(key)
@@ -261,8 +267,8 @@ def list_favorites():
 
 
 @router.put("/favorites/{name}")
-def add_favorite(name: str, body: FavoriteBody):
-    item = _one_skill(name)
+def add_favorite(name: str, body: FavoriteBody, scope: str = ""):
+    item = _one_skill(name, scope=scope)
     key = favorites.skill_key(item)
     try:
         entry, created = favorites.save(key, body.note)
@@ -283,8 +289,8 @@ def add_favorite(name: str, body: FavoriteBody):
 
 
 @router.delete("/favorites/{name}")
-def remove_favorite(name: str):
-    item = _one_skill(name)
+def remove_favorite(name: str, scope: str = ""):
+    item = _one_skill(name, scope=scope)
     key = favorites.skill_key(item)
     try:
         removed = favorites.remove(key)
@@ -314,8 +320,8 @@ def remove_favorite_by_key(key: str = Query("", max_length=300)):
 
 
 @router.post("/favorites/{name}/move")
-def move_favorite(name: str, body: MoveBody):
-    item = _one_skill(name)
+def move_favorite(name: str, body: MoveBody, scope: str = ""):
+    item = _one_skill(name, scope=scope)
     key = favorites.skill_key(item)
     try:
         moved = favorites.move(key, body.direction)
@@ -580,5 +586,19 @@ def approval_rollback(change_id: str, body: RollbackBody):
 def approval_logs(name: str = "change"):
     try:
         return approvals.logs(name)
+    except approvals.ApprovalError as exc:
+        raise _approval_error(exc) from None
+
+
+@router.get("/shared/git-status")
+def shared_git_status():
+    return approvals.shared_git_status()
+
+
+@router.post("/scan/refresh")
+def refresh_scan():
+    try:
+        res = approvals.refresh_scan()
+        return {**res, "dashboard": data.dashboard()}
     except approvals.ApprovalError as exc:
         raise _approval_error(exc) from None
