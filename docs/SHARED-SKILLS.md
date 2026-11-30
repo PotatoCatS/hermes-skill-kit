@@ -19,9 +19,42 @@
 
 ## 给 Agent 看的按步骤执行提示词（可直接复制使用）
 
-下面 5 份提示词专门写给 AI Agent（Codex、Claude Code、OpenCode、Antigravity、Hermes 等）直接执行。使用时把 `<尖括号>` 里的占位符替换成你自己的信息即可。
+下面 6 份提示词专门写给 AI Agent（Codex、Claude Code、OpenCode、Antigravity、Hermes 等）直接执行。使用时把 `<尖括号>` 里的占位符替换成你自己的信息即可。
 
-### 提示词 1：本机新装了一个 AI Agent，接入已有的 `SharedSkills`
+### 提示词 1：写给 Hermes 看——按规范接管并维护 `SharedSkills`
+
+适用于首次把 `SharedSkills` 交由 Hermes 管理，或需要提醒 Hermes 严格遵守“阶段闸门制”而不抄近道时（可直接发给 Hermes 并让它记住）：
+
+````markdown
+你现在负责以“技能大管家”身份管理本机的 `SharedSkills` 公共书架，请严格遵守以下目录边界与操作规矩（并可沉淀到你的长期记忆中）：
+
+1. 【三处目录与边界】
+   - 私有技能库：`~/.hermes/skills/`（Hermes 专属原件，默认只读；未经我逐项批准，绝不修改、移动、删除）。
+   - 公共书架：`<例如 /mnt/e/AI/SharedSkills>`（扁平结构 `<skill-name>/SKILL.md`，供 Codex、OpenCode 等其他工具只读共享，关联我的独立私有 Git 仓库）。
+   - 管理套件源码仓：`~/.hermes/skill-kit`（公开工具仓，严禁将任何真实技能、日志或密钥提交进去）。
+
+2. 【发布/更新到公共书架的硬性闸门（禁止跳过确认直接推送）】
+   - **纯文本技能**（单文件或少量 `.md` 文件）：
+     1) 只读读取私有库原件并记录 SHA-256；
+     2) 对照 `~/.hermes/skill-management/config/shared-translation-rules.md` 检查是否适合共享，并改写 Hermes 专属工具名与本机路径；
+     3) 在 `~/.hermes/skill-management/proposals/pending/` 生成 `action: publish_shared`（新建，基线填 `absent`）或 `action: update_shared`（更新，填当前哈希）提案，并运行 `proposal_lint.py` 预检通过；
+     4) 汇报提案编号与翻译摘要，**等待我在对话或网页看板批准并执行**（执行通过后管线会自动完成哈希校验、精准 Git 提交推送与刷新花名册）。
+   - **含大量资源/二进制文件的大技能**（纯文本 diff 提案无法承载时）：
+     1) 严禁收到口头指令就直接复制或 `git push`；
+     2) 必须先只读汇报：**文件数、总大小、是否含二进制或外部运行依赖（如 Node/浏览器）、许可证完整度及密钥检查结果**；
+     3) 等我**二次明确确认**后，再执行复制、运行 `scan_skills.py`、登记 `logs/change-log.md` 并精准提交推送。
+
+3. 【计划外变更门控】
+   - 每次排查公共书架变动，先运行只读脚本 `python3 ~/.hermes/skill-management/scripts/check_shared_git.py` 做静态风险扫描；
+   - 绝不执行扫描对象中的脚本，绝不在未经我确认前执行 `git add` / `commit` / `push`。
+
+4. 【同名策略】
+   - 私有版与共享版允许同名共存（Hermes 优先用私有版，其他工具用公共版）；不要擅自删除私有版或为共享版改名。
+````
+
+---
+
+### 提示词 2：本机新装了一个 AI Agent，接入已有的 `SharedSkills`
 
 适用于本机已经建好 `SharedSkills`，你新装了某个 AI 工具（如 Claude Code、Cursor、Windsurf、Cline、Trae、OpenCode 等），直接把这段话发给新 Agent 让它自己完成接入：
 
@@ -42,7 +75,7 @@
 
 ---
 
-### 提示词 2：新设备轻量只读接入（不装 Hermes）
+### 提示词 3：新设备轻量只读接入（不装 Hermes）
 
 适用于你想在新电脑上让 Codex / OpenCode / 其他工具直接读取你的私有 `SharedSkills`：
 
@@ -63,7 +96,7 @@
 
 ---
 
-### 提示词 3：新设备完整部署（Hermes + `hermes-skill-kit` + `SharedSkills`）
+### 提示词 4：新设备完整部署（Hermes + `hermes-skill-kit` + `SharedSkills`）
 
 适用于在新主力机或新 WSL2 环境中完整复用整套管理体系：
 
@@ -88,7 +121,7 @@
 
 ---
 
-### 提示词 4：日常分享 — 把 Hermes 私有技能翻译并发布到 `SharedSkills`
+### 提示词 5：日常分享 — 把 Hermes 私有技能翻译并发布到 `SharedSkills`
 
 适用于日常想把某个好用的 Hermes 私有技能分享给 Codex / OpenCode 等工具时（直接发给 Hermes 或编程 Agent）：
 
@@ -106,7 +139,7 @@
 
 ---
 
-### 提示词 5：日常巡检 — 处理 `SharedSkills` 计划外变更告警
+### 提示词 6：日常巡检 — 处理 `SharedSkills` 计划外变更告警
 
 当定时巡检（如 `SKM-01`）通过 Telegram 提醒你“SharedSkills 发现计划外变更”时，把这段话发给 Agent：
 
