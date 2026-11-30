@@ -208,8 +208,8 @@ def list_skills(
 
 
 @router.get("/skills/{name}")
-def skill_detail(name: str):
-    detail = data.skill_detail(name)
+def skill_detail(name: str, scope: str = ""):
+    detail = data.skill_detail(name, scope=scope)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"未找到 Skill: {name}")
     return detail

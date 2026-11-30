@@ -252,8 +252,12 @@ def skill_summary(item):
     }
 
 
-def skill_detail(name: str):
-    match = next((x for x in skills() if x.get("name") == name), None)
+def skill_detail(name: str, scope: str = ""):
+    matches = [x for x in skills() if x.get("name") == name]
+    if scope:
+        match = next((x for x in matches if (x.get("scope") or "private") == scope), None)
+    else:
+        match = matches[0] if matches else None
     if match is None:
         return None
     detail = skill_summary(match)

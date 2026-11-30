@@ -70,7 +70,7 @@
   const AUDIT_KIND_NAME = { quality: '质量', security: '安全', duplication: '重复', updates: '更新' };
 
   const state = {
-    skills: { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: '', sort: 'name', order: 'asc' },
+    skills: { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: 'private', sort: 'name', order: 'asc' },
     reports: { kind: 'daily' },
     audits: {
       tab: 'overview', page: 1, pageSize: 20, q: '', grade: '', level: '', update: '',
@@ -779,7 +779,7 @@
     const zh = zhDesc(x.name);
     const desc = zh || x.description || '（该技能没有填写描述）';
     const tag = zh ? '' : '<span class="desc-tag" title="中文简介尚未生成，显示的是技能自带的英文描述">未译</span>';
-    return `<tr data-name="${esc(x.name)}">`
+    return `<tr data-name="${esc(x.name)}" data-scope="${esc(x.scope || 'private')}">`
       + `<td><div class="name"><button class="star${x.favorite ? ' on' : ''}" data-fav="${esc(x.name)}"`
       + ` title="${x.favorite ? '取消常用' : '加入常用'}" aria-label="${x.favorite ? '取消常用' : '加入常用'}"`
       + ` aria-pressed="${x.favorite ? 'true' : 'false'}">${x.favorite ? '★' : '☆'}</button><span>${esc(x.name)}</span>${x.scope === 'shared' ? ' ' + badge('公共', 'ok') : ''}</div></td>`
@@ -821,14 +821,13 @@
     fillSelect(stSel, res.facets.statuses, Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [k, v[0]])), s.status);
     fillSelect(srcSel, res.facets.sources, SOURCE, s.source);
     fillSelect($('#skill-origin'), ORIGIN_ORDER, ORIGIN_LABELS, s.origin);
-    fillSelect($('#skill-scope'), (res.facets && res.facets.scopes) || ['private', 'shared'], SCOPE, s.scope);
 
     tbody.innerHTML = res.items.length
       ? res.items.map(skillRow).join('')
       : '<tr><td colspan="8" class="empty">没有匹配的技能。试试清空搜索词，或把筛选条件改回「全部」。</td></tr>';
 
     $$('#skill-table tbody tr[data-name]').forEach((tr) => {
-      tr.addEventListener('click', () => openSkill(tr.dataset.name));
+      tr.addEventListener('click', () => openSkill(tr.dataset.name, tr.dataset.scope));
     });
     $$('#skill-table .star[data-fav]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
@@ -855,9 +854,9 @@
     $('#skill-status').addEventListener('change', (e) => { state.skills.status = e.target.value; reload(); });
     $('#skill-source').addEventListener('change', (e) => { state.skills.source = e.target.value; reload(); });
     $('#skill-origin').addEventListener('change', (e) => { state.skills.origin = e.target.value; reload(); });
-    $('#skill-scope').addEventListener('change', (e) => { state.skills.scope = e.target.value; reload(); });
     $('#skill-reset').addEventListener('click', () => {
-      state.skills = { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: '', sort: 'name', order: 'asc' };
+      const keepScope = state.skills.scope || 'private';
+      state.skills = { page: 1, pageSize: 20, q: '', category: '', status: '', source: '', origin: '', scope: keepScope, sort: 'name', order: 'asc' };
       $('#skill-q').value = '';
       loadSkills();
     });
@@ -886,7 +885,7 @@
     });
   }
 
-  async function openSkill(name) {
+  async function openSkill(name, scope = '') {
     const drawer = $('#drawer');
     $('#drawer-title').textContent = name;
     $('#drawer-body').innerHTML = skeleton(8);
@@ -894,7 +893,7 @@
     drawer.setAttribute('aria-hidden', 'false');
 
     let d;
-    try { d = await api('/api/skills/' + encodeURIComponent(name)); }
+    try { d = await api('/api/skills/' + encodeURIComponent(name), scope ? { scope } : null); }
     catch (e) {
       $('#drawer-body').innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
       return;
@@ -2096,18 +2095,21 @@
 
   const LOADERS = {
     dashboard: loadDashboard,
-    skills: loadSkills,
+    'skills-private': () => { state.skills.scope = 'private'; state.skills.page = 1; return loadSkills(); },
+    'skills-shared': () => { state.skills.scope = 'shared'; state.skills.page = 1; return loadSkills(); },
     reports: loadReports,
     audits: loadAudits,
     proposals: loadApprovals,
   };
 
   function switchView(view) {
+    if (view === 'skills') view = 'skills-private';
+    const panelId = (view === 'skills-private' || view === 'skills-shared') ? 'view-skills' : ('view-' + view);
     $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-    $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
-    if (view === 'skills') $('#skill-q').focus({ preventScroll: true });
+    $$('.view').forEach((v) => v.classList.toggle('active', v.id === panelId));
+    if (panelId === 'view-skills') $('#skill-q').focus({ preventScroll: true });
     LOADERS[view]().catch((e) => {
-      const el = $('#view-' + view);
+      const el = $('#' + panelId);
       if (el) el.insertAdjacentHTML('beforeend', `<div class="empty">加载失败：${esc(e.message)}</div>`);
     });
   }

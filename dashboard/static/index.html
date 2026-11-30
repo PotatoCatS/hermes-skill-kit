@@ -42,7 +42,8 @@
 
 <nav class="tabs" id="tabs">
   <button data-view="dashboard" class="active">仪表盘</button>
-  <button data-view="skills">技能清单</button>
+  <button data-view="skills-private">私有库</button>
+  <button data-view="skills-shared">公共书架</button>
   <button data-view="reports">报告</button>
   <button data-view="audits">审计</button>
   <button data-view="proposals">审批中心</button>
@@ -58,7 +59,6 @@
       <input id="skill-q" type="search" placeholder="搜索名称 / 描述 / 标签" autocomplete="off">
       <label class="filter"><span>分类</span><select id="skill-category"><option value="">全部</option></select></label>
       <label class="filter"><span>状态</span><select id="skill-status"><option value="">全部</option></select></label>
-      <label class="filter"><span>范围</span><select id="skill-scope"><option value="">全部</option></select></label>
       <label class="filter"><span>来源</span><select id="skill-source"><option value="">全部</option></select></label>
       <label class="filter"><span>产生方式</span><select id="skill-origin"><option value="">全部</option></select></label>
       <button id="skill-reset" class="ghost">重置</button>
@@ -156,6 +156,6 @@
 </div>
 
 <script src="/static/desc-zh.js?v=20261110c"></script>
-<script src="/static/app.js?v=20261130a"></script>
+<script src="/static/app.js?v=20261130b"></script>
 </body>
 </html>
