@@ -172,3 +172,87 @@ python3 ~/.hermes/skill-management/scripts/check_shared_git.py
 2. **多机同时写入冲突**：建议仅指定 1 台主力机作为发布节点，其余设备保持只读 `git pull`；如多机都需要发布，发布前先执行 `git pull --ff-only`。
 3. **重名提示属正常现象**：同一技能同时存在于私有库与公共书架时，盘点会记录 `name_collisions`；Hermes 优先加载私有版，其他工具使用通用公共版。
 4. **切勿混淆公开仓与私有仓**：绝对不要把真实技能或 `.env` 推到 `hermes-skill-kit` 公开仓。
+
+---
+
+## 给 Agent 看的按步骤执行提示词（可直接复制使用）
+
+下面 4 份提示词专门写给 AI Agent（Codex、Claude Code、OpenCode、Antigravity、Hermes 等）直接执行。使用时把 `<尖括号>` 里的占位符替换成你自己的信息即可。
+
+### 提示词 1：新设备轻量只读接入（不装 Hermes）
+
+适用于你想在新电脑上让 Codex / OpenCode / 其他工具直接读取你的私有 `SharedSkills`：
+
+````markdown
+请按以下步骤，为本机配置我的 SharedSkills 多 Agent 共享技能库（仅只读接入，不安装 Hermes）。
+执行任何修改或建链接操作前，请先向我汇报核验结果并等待我确认。
+
+目标信息：
+- 私有共享技能仓库：<https://github.com/<你的用户名>/SharedSkills.git>
+- 计划存放目录：<例如 E:\AI\SharedSkills 或 ~/SharedSkills>
+
+请严格按以下 4 个阶段推进：
+1. 【只读核验】检查本机操作系统、Git 与 GitHub 访问凭证、目标存放目录是否已有冲突，以及当前 `.agents/skills`、`.codex/skills`、`~/.config/opencode/skills` 的状态（特别确认 `.codex/skills` 是否含 `.system` 等内部目录），向我汇报。
+2. 【克隆仓库】经我确认后，将私有仓库克隆到目标存放目录（确保扁平结构 `<skill-name>/SKILL.md`；若在 Windows/WSL NTFS 下请设置 `git config core.fileMode false`）。
+3. 【跨工具挂载】先重命名备份原有技能目录（不直接删除），再建立系统级链接指向目标目录（Windows 用 `mklink /J`，macOS/Linux 用 `ln -s`；严禁整目录替换非空的 `.codex/skills`）。
+4. 【验收与边界】验证各工具目录能直接看到共享技能列表，并确认 `git status` 干净。以后本机对共享目录只读使用，更新仅执行 `git pull --ff-only`。
+````
+
+---
+
+### 提示词 2：新设备完整部署（Hermes + `hermes-skill-kit` + `SharedSkills`）
+
+适用于在新主力机或新 WSL2 环境中完整复用整套管理体系：
+
+````markdown
+请参考仓库文档 https://github.com/PotatoCatS/hermes-skill-kit/blob/main/docs/SHARED-SKILLS.md ，
+按阶段为本机部署 Hermes + hermes-skill-kit + SharedSkills 完整管理体系。
+安全铁律：每阶段修改文件前必须先备份并征得我同意；严禁修改 `~/.hermes/skills/` 下的私有技能原件；严禁泄露或提交任何密钥/环境变量。
+
+目标信息：
+- 公开工具仓：https://github.com/PotatoCatS/hermes-skill-kit.git
+- 私有技能仓：<https://github.com/<你的用户名>/SharedSkills.git>
+- 共享目录路径：<例如 /mnt/e/AI/SharedSkills 或 ~/SharedSkills>
+- 看板端口：8000
+
+请按以下 5 步推进（每步完成后汇报验收结果，经我批准再进入下一步）：
+1. 【环境只读核验】检查系统/WSL2、systemd、Python3(≥3.10)/venv/PyYAML、Hermes 目录、端口 8000、Git 凭据（及代理）与各 AI 工具技能路径。
+2. 【安装管理套件】克隆 `hermes-skill-kit` 到 `~/.hermes/skill-kit`，运行 `sudo bash install.sh --port 8000`，验收 `http://127.0.0.1:8000/api/health` 返回 ok。
+3. 【接入私有技能仓】克隆私有 `SharedSkills` 到指定共享目录，配置 Git 身份、凭据助手（WSL 可复用 Windows GCM）与 `core.fileMode false`，验收 `git ls-remote origin` 可通。
+4. 【跨工具挂载与配置】备份后完成 `.agents/skills` / OpenCode 链接；备份 `~/.hermes/config.yaml`，在 `skills.external_dirs` 加入共享目录并重启 `hermes gateway`。
+5. 【接管盘点与门控】在 `~/.hermes/skill-management/config/manager-config.yaml` 的 `hermes:` 段登记 `shared_skills_dir`，运行 `scan_skills.py` 确认共享技能标记为 `scope: shared`，再运行 `check_shared_git.py` 验证工作区干净。
+````
+
+---
+
+### 提示词 3：日常分享 — 把 Hermes 私有技能翻译并发布到 `SharedSkills`
+
+适用于日常想把某个好用的 Hermes 私有技能分享给 Codex / OpenCode 等工具时（直接发给 Hermes 或编程 Agent）：
+
+````markdown
+请帮我把 Hermes 私有技能 `<技能名>` 通用化翻译并准备发布到 SharedSkills 公共书架。
+请严格遵守阶段闸门制与只读安全原则：
+
+1. 【只读读取】定位并只读读取 `~/.hermes/skills/` 下 `<技能名>` 的 `SKILL.md` 及附带文件，记录原件 SHA-256（全程绝不修改、移动或删除私有库原件）。
+2. 【适用性评估与翻译】对照 `~/.hermes/skill-management/config/shared-translation-rules.md`：
+   - 若该技能强依赖 Hermes 专属守护进程/私有脚本/敏感路径，请直接标明“不建议共享”并停止；
+   - 否则将其中的 Hermes 专属工具名（如 `clarify`、`terminal`、`delegate_task` 等）改写为跨工具通用的自然语言指令，去除本机绝对路径与密钥，补齐标准 frontmatter（`name`、`description` ≤ 60 字、`version`）。
+3. 【生成并预检提案】在 `~/.hermes/skill-management/proposals/pending/` 生成标准提案 YAML（首次发布用 `action: publish_shared` 且 `baseline_sha256` 填 `absent`；更新已有共享技能用 `action: update_shared` 并填当前哈希），运行 `proposal_lint.py` 确保预检 `PASS`。
+4. 【等待审批】向我汇报提案编号、翻译改动摘要与风险评估，暂停等待我在对话中回复批准或在 `http://localhost:8000` 审批中心点击批准并执行（执行通过后系统会自动完成哈希校验、精准 Git 提交推送与刷新花名册）。
+````
+
+---
+
+### 提示词 4：日常巡检 — 处理 `SharedSkills` 计划外变更告警
+
+当定时巡检（如 `SKM-01`）通过 Telegram 提醒你“SharedSkills 发现计划外变更”时，把这段话发给 Agent：
+
+````markdown
+SharedSkills 公共书架触发了计划外变更告警，请按以下步骤只读排查并等我决策（在我明确回复确认前，严禁执行 `git add` / `git commit` / `git push` 或运行变更中的任何脚本）：
+
+1. 【只读扫描】运行 `python3 ~/.hermes/skill-management/scripts/check_shared_git.py`，完整汇报受影响的技能名、变更文件清单、`git diff --stat` 与静态安全扫描结果。
+2. 【内容核查】只读查看变更文件的核心内容（不执行代码、不打印真实密钥），用大白话告诉我这些改动是什么、是否安全可信。
+3. 【等待裁定】列出两个选项等我回复：
+   - 若我回复“确认安全，入库推送”：再执行 `git add`、`git commit`、`git push` 并运行 `scan_skills.py` 刷新花名册；
+   - 若我回复“不安全，清理还原”：仅清理未追踪文件或还原未提交修改，并复测 `check_shared_git.py` 确认工作区恢复干净。
+````
