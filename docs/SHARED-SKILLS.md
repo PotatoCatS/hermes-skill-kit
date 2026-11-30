@@ -19,9 +19,30 @@
 
 ## 给 Agent 看的按步骤执行提示词（可直接复制使用）
 
-下面 4 份提示词专门写给 AI Agent（Codex、Claude Code、OpenCode、Antigravity、Hermes 等）直接执行。使用时把 `<尖括号>` 里的占位符替换成你自己的信息即可。
+下面 5 份提示词专门写给 AI Agent（Codex、Claude Code、OpenCode、Antigravity、Hermes 等）直接执行。使用时把 `<尖括号>` 里的占位符替换成你自己的信息即可。
 
-### 提示词 1：新设备轻量只读接入（不装 Hermes）
+### 提示词 1：本机新装了一个 AI Agent，接入已有的 `SharedSkills`
+
+适用于本机已经建好 `SharedSkills`，你新装了某个 AI 工具（如 Claude Code、Cursor、Windsurf、Cline、Trae、OpenCode 等），直接把这段话发给新 Agent 让它自己完成接入：
+
+````markdown
+本机已经有一个由 Hermes 统一维护的多 Agent 共享技能库（扁平结构 `<skill-name>/SKILL.md`），路径为：
+- 本地共享技能路径：<例如 E:\AI\SharedSkills 或 /mnt/e/AI/SharedSkills 或 ~/SharedSkills>
+
+请你按以下步骤，将你自己（当前这个 AI 工具）以**只读共享**方式接入这个技能库；动手修改前先汇报核验结果并等我确认：
+
+1. 【确认你的技能加载路径】检查你当前默认从哪些全局目录加载 `SKILL.md`（例如 `~/.agents/skills`、`~/.claude/skills`、`~/.cursor/skills`、`~/.config/opencode/skills` 等），并检查你是否已经默认读取到了共享库中的技能。
+2. 【核验冲突与系统目录】检查你的默认技能目录当前是否为空、是否存在已有技能文件或内部系统目录（例如 `.system`），向我汇报你建议的接入方式（直接目录联接/软链接、子目录链接、或修改工具配置项），等待我确认。
+3. 【备份并完成挂载】经我确认后：
+   - 若原目录有文件，先重命名备份，绝不直接删除；
+   - 若目录不含内部系统目录，建立系统级链接指向共享库（Windows 用 `cmd /c mklink /J "<你的技能目录>" "<共享库路径>"`，macOS/Linux/WSL 用 `ln -s "<共享库路径>" "<你的技能目录>"`）；
+   - 若目录包含内部系统目录（如 `.system`），不得整目录替换，请改用配置项或子目录链接接入。
+4. 【验收与只读约定】列出你当前已识别到的共享技能名称，确认接入生效。以后你对该共享技能库**仅只读使用**，不要直接修改、删除或写入文件（共享库的增删改与 Git 同步由 Hermes 大管家统一负责）。
+````
+
+---
+
+### 提示词 2：新设备轻量只读接入（不装 Hermes）
 
 适用于你想在新电脑上让 Codex / OpenCode / 其他工具直接读取你的私有 `SharedSkills`：
 
@@ -42,7 +63,7 @@
 
 ---
 
-### 提示词 2：新设备完整部署（Hermes + `hermes-skill-kit` + `SharedSkills`）
+### 提示词 3：新设备完整部署（Hermes + `hermes-skill-kit` + `SharedSkills`）
 
 适用于在新主力机或新 WSL2 环境中完整复用整套管理体系：
 
@@ -67,7 +88,7 @@
 
 ---
 
-### 提示词 3：日常分享 — 把 Hermes 私有技能翻译并发布到 `SharedSkills`
+### 提示词 4：日常分享 — 把 Hermes 私有技能翻译并发布到 `SharedSkills`
 
 适用于日常想把某个好用的 Hermes 私有技能分享给 Codex / OpenCode 等工具时（直接发给 Hermes 或编程 Agent）：
 
@@ -85,7 +106,7 @@
 
 ---
 
-### 提示词 4：日常巡检 — 处理 `SharedSkills` 计划外变更告警
+### 提示词 5：日常巡检 — 处理 `SharedSkills` 计划外变更告警
 
 当定时巡检（如 `SKM-01`）通过 Telegram 提醒你“SharedSkills 发现计划外变更”时，把这段话发给 Agent：
 
